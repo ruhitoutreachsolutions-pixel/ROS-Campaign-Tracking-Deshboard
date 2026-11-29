@@ -891,7 +891,7 @@ export function WorkspaceProvider({ children }) {
   // Wraps the raw cloud save: after a targeted save succeeds, marks the saved state clean,
   // pulls the merged result (which may include other portals' edits) into local state, and
   // tells every other portal to pull it.
-  async function saveWorkspacesToCloud(list, targetId = null) {
+  async function saveWorkspacesToCloud(list, targetId = null, options = {}) {
     if (!targetId) return saveWorkspacesToCloudRaw(list);
     const ws = (list || []).find(w => w && w.id === targetId);
     const ok = await saveWorkspacesToCloudRaw(list, targetId);
@@ -900,8 +900,8 @@ export function WorkspaceProvider({ children }) {
       const saved = getLastSavedRow(targetId);
       const wroteNothing = getLastSaveWasNoop();
       if (saved) applyCloudRowToState(targetId, saved, { fromOwnSave: true });
-      // The cloud already held all of it: nothing for other portals to pull
-      if (!wroteNothing) broadcastRealtimeEvent('WORKSPACE_SAVED', {
+      // The cloud already held all of it, or WebSocket already delivered the updated leads directly
+      if (!wroteNothing && !options.skipSavedBroadcast) broadcastRealtimeEvent('WORKSPACE_SAVED', {
         workspaceId: targetId,
         updatedAt: saved?.updated_at || new Date().toISOString()
       }).catch(() => {});
@@ -2485,8 +2485,8 @@ export function WorkspaceProvider({ children }) {
     setWorkspaces(nextWorkspaces);
     // Synchronously write to LocalStorage & IndexedDB to survive immediate page refresh
     saveWorkspacesToLocal(nextWorkspaces);
-    // Immediately push to Supabase Cloud
-    saveWorkspacesToCloud(nextWorkspaces, currentWorkspaceId).catch(err => {
+    // Immediately push to Supabase Cloud (WebSocket already delivers dispatchedLeads, so skip redundant HTTP pull)
+    saveWorkspacesToCloud(nextWorkspaces, currentWorkspaceId, { skipSavedBroadcast: true }).catch(err => {
       console.warn('Direct cloud save notice in applyBatchSentStatus:', err);
     });
 
@@ -2814,8 +2814,8 @@ export function WorkspaceProvider({ children }) {
     // 1. Synchronously persist to local storage (IndexedDB & localStorage)
     saveWorkspacesToLocal(nextWorkspaces);
 
-    // 2. Immediately push to Supabase Cloud
-    saveWorkspacesToCloud(nextWorkspaces, currentWorkspaceId).catch(err => {
+    // 2. Immediately push to Supabase Cloud (WebSocket already delivers editedLeads, so skip redundant HTTP pull)
+    saveWorkspacesToCloud(nextWorkspaces, currentWorkspaceId, { skipSavedBroadcast: true }).catch(err => {
       console.warn('Direct cloud save notice in bulkUpdateLeads:', err);
     });
 

@@ -6,13 +6,13 @@ import cgeAuthoritative3804 from '../data/cgeAuthoritative3804.json';
 import crewlixAuthoritative20113 from '../data/crewlixAuthoritative20113.json';
 
 // Default Supabase project for ROS Outreach Dashboard (Crewlix UK Ltd Active Database)
-const DEFAULT_SUPABASE_URL = 'https://zgowwtfnzjuxgrnkppkc.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpnb3d3dGZuemp1eGdybmtwcGtjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ5OTE1ODUsImV4cCI6MjExMDU2NzU4NX0.-72T15ZB4jCXcze-IW80AwZRTMMwOlcVxXV2C8n4nWM';
+const DEFAULT_SUPABASE_URL = 'https://wypdhecvfyeylwxvoyhc.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind5cGRoZWN2ZnlleWx3eHZveWhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NjQ0OTUsImV4cCI6MjExMTU0MDQ5NX0.k2iv3M6rDY2ZY8DqHrXRkMMf_DaCS5qhOpS9C9U_wos';
 
 // The project is locked: every device, browser and build uses exactly this database. Credentials
 // saved in a browser's localStorage (or VITE_SUPABASE_* build env) used to override it, so a device
 // that had once been pointed at an older project kept reading that project's stale leads.
-export const SUPABASE_PROJECT_REF = 'zgowwtfnzjuxgrnkppkc';
+export const SUPABASE_PROJECT_REF = 'wypdhecvfyeylwxvoyhc';
 
 const STORAGE_KEY_SUPABASE_URL = 'ros_supabase_url_v2';
 const STORAGE_KEY_SUPABASE_KEY = 'ros_supabase_key_v2';
@@ -165,11 +165,15 @@ export async function fetchFullCloudWorkspaceRow(supabase, wsId, options = {}) {
         .sort((a, b) => chunkIndexOf(a) - chunkIndexOf(b));
 
       chunkLeads = new Map();
-      const cacheKeyOf = (h) => `${h?.updated_at || ''}|${h?.sequence_config?.hash || ''}`;
+      // Key by content hash only so rewriting/touching updated_at never invalidates unchanged chunks
+      const cacheKeyOf = (h) => {
+        const hash = h?.sequence_config?.hash;
+        return hash ? `hash:${hash}` : `ts:${h?.updated_at || ''}`;
+      };
 
       const chunk0Id = `${CHUNK_PREFIX}${wsId}__0000`;
       const chunk0ExpectedHash = cfg.chunkHashes?.[0] || '';
-      const chunk0CacheKey = `${mainRow.updated_at || ''}|${chunk0ExpectedHash}`;
+      const chunk0CacheKey = chunk0ExpectedHash ? `hash:${chunk0ExpectedHash}` : `ts:${mainRow.updated_at || ''}`;
 
       // Hydrate in-memory partition cache from persistent IndexedDB so page refreshes never re-download
       try {
@@ -277,23 +281,27 @@ export async function fetchFullCloudWorkspaceRow(supabase, wsId, options = {}) {
     storedChunkHashes[chunk0Id] = cfg.chunkHashes?.[0] || null;
     headerById.forEach((h, id) => { storedChunkHashes[id] = h?.sequence_config?.hash || null; });
 
+    const resultRow = {
+      ...mainRow,
+      leads: fullLeads,
+      existingChunkIds,
+      // The content hash each partition row actually holds (the save skips rewriting a
+      // partition only when this matches, not when the main row merely claims it)
+      storedChunkHashes,
+      incomplete,
+      // Partition rows that exist but failed to load (retry later) vs rows that are gone
+      // from the table (the cloud copy itself is damaged and needs repairing from a device)
+      failedChunkIds: missingChunks,
+      staleChunkIds: staleChunks,
+      // Out-of-step partitions of a save that is still uploading (it will commit or retry itself)
+      inProgressChunkIds: staleChunks.filter(id => !stuckChunks.includes(id)),
+      partitionsMissing: missingPartitions
+    };
+    if (!incomplete) {
+      lastKnownCloudRows.set(wsId, resultRow);
+    }
     return {
-      data: {
-        ...mainRow,
-        leads: fullLeads,
-        existingChunkIds,
-        // The content hash each partition row actually holds (the save skips rewriting a
-        // partition only when this matches, not when the main row merely claims it)
-        storedChunkHashes,
-        incomplete,
-        // Partition rows that exist but failed to load (retry later) vs rows that are gone
-        // from the table (the cloud copy itself is damaged and needs repairing from a device)
-        failedChunkIds: missingChunks,
-        staleChunkIds: staleChunks,
-        // Out-of-step partitions of a save that is still uploading (it will commit or retry itself)
-        inProgressChunkIds: staleChunks.filter(id => !stuckChunks.includes(id)),
-        partitionsMissing: missingPartitions
-      },
+      data: resultRow,
       error: null
     };
   } catch (err) {
@@ -779,6 +787,8 @@ export function mergeActivityLogs(localLog = [], cloudLog = []) {
 // Result of the most recent successful save per workspace: the fully merged state that is now in
 // the cloud. The context applies it locally so changes merged in from other portals show up at once.
 const lastSavedRows = new Map();
+// Full cloud snapshot cache per workspace so consecutive saves skip re-downloading 88KB+ when cloud updated_at is unchanged
+const lastKnownCloudRows = new Map();
 export function getLastSavedRow(wsId) {
   return lastSavedRows.get(wsId) || null;
 }
@@ -821,7 +831,24 @@ async function saveSingleWorkspaceToCloud(supabase, ws, isTargeted) {
   }
 
   for (let attempt = 1; attempt <= MAX_SAVE_ATTEMPTS; attempt++) {
-    const { data: existingRow, error: checkErr } = await fetchFullCloudWorkspaceRow(supabase, ws.id, { allowIncomplete: true });
+    let existingRow = null;
+    let checkErr = null;
+    const cachedCloud = attempt === 1 ? lastKnownCloudRows.get(ws.id) : null;
+    if (cachedCloud && cachedCloud.updated_at && !cachedCloud.incomplete) {
+      const { data: headRow, error: headErr } = await supabase
+        .from('workspaces')
+        .select('id, updated_at')
+        .eq('id', ws.id)
+        .maybeSingle();
+      if (!headErr && headRow && headRow.updated_at === cachedCloud.updated_at) {
+        existingRow = cachedCloud;
+      } else {
+        lastKnownCloudRows.delete(ws.id);
+      }
+    }
+    if (!existingRow) {
+      ({ data: existingRow, error: checkErr } = await fetchFullCloudWorkspaceRow(supabase, ws.id, { allowIncomplete: true }));
+    }
 
     if (checkErr) {
       lastCloudErrorMsg = checkErr.message || String(checkErr);
@@ -1081,6 +1108,7 @@ async function saveSingleWorkspaceToCloud(supabase, ws, isTargeted) {
     }
 
     if (conflict) {
+      lastKnownCloudRows.delete(ws.id);
       if (attempt < MAX_SAVE_ATTEMPTS) {
         await new Promise(r => setTimeout(r, 150 * attempt + Math.random() * 200));
         continue;
@@ -1094,11 +1122,24 @@ async function saveSingleWorkspaceToCloud(supabase, ws, isTargeted) {
       .filter(id => id.startsWith(`${CHUNK_PREFIX}${ws.id}__`))
       .forEach(id => ownUncommittedPartitions.delete(id));
 
-    // Cache Chunk 0 in partition cache and IndexedDB so immediate re-reads never download Chunk 0 leads
+    // Cache Chunk 0 and all uploaded chunks in partition cache + IndexedDB by content hash
     const chunk0Id = `${CHUNK_PREFIX}${ws.id}__0000`;
-    const chunk0Key = `${nowIso}|${currentHashes[0]}`;
+    const chunk0Key = currentHashes[0] ? `hash:${currentHashes[0]}` : `ts:${nowIso}`;
     partitionCache.set(chunk0Id, { key: chunk0Key, leads: chunks[0] });
     saveCachedPartitionToLocal(chunk0Id, chunk0Key, chunks[0]).catch(() => {});
+
+    const nextExistingChunkIds = [];
+    const nextStoredChunkHashes = { [chunk0Id]: currentHashes[0] };
+    for (let k = 1; k < chunks.length; k++) {
+      const cId = `${CHUNK_PREFIX}${ws.id}__${String(k).padStart(4, '0')}`;
+      nextExistingChunkIds.push(cId);
+      nextStoredChunkHashes[cId] = currentHashes[k];
+      if (!existingChunkIds.has(cId) || storedChunkHashes[cId] !== currentHashes[k]) {
+        const cKey = currentHashes[k] ? `hash:${currentHashes[k]}` : `ts:${nowIso}`;
+        partitionCache.set(cId, { key: cKey, leads: chunks[k] });
+        saveCachedPartitionToLocal(cId, cKey, chunks[k]).catch(() => {});
+      }
+    }
 
     // Clean up partitions past the new chunk count (readers ignore them, but they'd linger forever)
     const staleChunkIds = Array.from(existingChunkIds).filter(id => {
@@ -1113,14 +1154,19 @@ async function saveSingleWorkspaceToCloud(supabase, ws, isTargeted) {
       await supabase.from('workspaces').delete().eq('id', staleId);
     }
 
-    lastSavedRows.set(ws.id, {
-      id: ws.id,
+    const committedRow = {
+      ...payload,
       leads: leadsToSave,
-      activity_log: mergedActivity,
-      sequence_config: payload.sequence_config,
-      updated_at: nowIso,
+      existingChunkIds: nextExistingChunkIds,
+      storedChunkHashes: nextStoredChunkHashes,
+      incomplete: false,
+      failedChunkIds: [],
+      staleChunkIds: [],
+      inProgressChunkIds: [],
       savedLocalUpdatedAt: ws.updatedAt
-    });
+    };
+    lastKnownCloudRows.set(ws.id, committedRow);
+    lastSavedRows.set(ws.id, committedRow);
     return true;
   }
   return false;

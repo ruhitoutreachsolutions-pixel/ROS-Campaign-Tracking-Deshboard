@@ -489,7 +489,7 @@ create policy "Allow all access" on workspaces for all using (true) with check (
                     <span>Supabase Cloud Connection (Locked · same on every device)</span>
                   </div>
                   <a
-                    href="https://supabase.com/dashboard/project/zgowwtfnzjuxgrnkppkc"
+                    href="https://supabase.com/dashboard/project/wypdhecvfyeylwxvoyhc"
                     target="_blank"
                     rel="noreferrer"
                     className="text-[10px] text-[#00C2FF] hover:underline"
@@ -507,7 +507,7 @@ create policy "Allow all access" on workspaces for all using (true) with check (
                     required
                     readOnly
                     value={supabaseUrl}
-                    placeholder="https://zgowwtfnzjuxgrnkppkc.supabase.co"
+                    placeholder="https://wypdhecvfyeylwxvoyhc.supabase.co"
                     className="w-full px-3 py-2 bg-[#111827] border border-[#1E3A5F] focus:border-[#00C2FF] rounded-lg text-white text-xs font-mono outline-none"
                   />
                 </div>
