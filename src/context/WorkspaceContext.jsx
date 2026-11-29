@@ -424,6 +424,43 @@ export function WorkspaceProvider({ children }) {
   const lastTasksMutationTimeRef = useRef(0);
   const lastReportsMutationTimeRef = useRef(0);
 
+  // 12a-3. 27-SHEET MAIL MERGE AUTOMATION REGISTRY
+  const [mailMergeSheets, setMailMergeSheets] = useState(() => {
+    try {
+      const s = localStorage.getItem('ros_mail_merge_sheets_v1');
+      const parsed = s ? JSON.parse(s) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) { return []; }
+  });
+  const [mailMergeScriptUrl, setMailMergeScriptUrl] = useState(() => {
+    try { return localStorage.getItem('ros_mail_merge_script_url_v1') || ''; } catch (e) { return ''; }
+  });
+
+  useEffect(() => {
+    try { localStorage.setItem('ros_mail_merge_sheets_v1', JSON.stringify(mailMergeSheets)); } catch (e) {}
+  }, [mailMergeSheets]);
+
+  useEffect(() => {
+    try { localStorage.setItem('ros_mail_merge_script_url_v1', mailMergeScriptUrl || ''); } catch (e) {}
+  }, [mailMergeScriptUrl]);
+
+  function updateMailMergeConfig({ mailMergeSheets: nextSheets, mailMergeScriptUrl: nextUrl }) {
+    const payload = {};
+    if (Array.isArray(nextSheets)) {
+      setMailMergeSheets(nextSheets);
+      payload.mailMergeSheets = nextSheets;
+    }
+    if (typeof nextUrl === 'string') {
+      const cleanUrl = nextUrl.trim();
+      setMailMergeScriptUrl(cleanUrl);
+      payload.mailMergeScriptUrl = cleanUrl;
+    }
+    if (Object.keys(payload).length > 0) {
+      saveGlobalMetaToCloud(payload).catch(() => {});
+      broadcastRealtimeEvent('MAIL_MERGE_CONFIG_UPDATED', payload).catch(() => {});
+    }
+  }
+
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY_FORM_SUBMISSIONS, JSON.stringify(formSubmissions)); } catch (e) {}
   }, [formSubmissions]);
@@ -1311,6 +1348,12 @@ export function WorkspaceProvider({ children }) {
           setDailyReports(cloudMeta.dailyReports);
           try { localStorage.setItem(STORAGE_KEY_REPORTS, JSON.stringify(cloudMeta.dailyReports)); } catch (e) {}
         }
+        if (Array.isArray(cloudMeta.mailMergeSheets)) {
+          setMailMergeSheets(cloudMeta.mailMergeSheets);
+        }
+        if (typeof cloudMeta.mailMergeScriptUrl === 'string' && cloudMeta.mailMergeScriptUrl) {
+          setMailMergeScriptUrl(cloudMeta.mailMergeScriptUrl);
+        }
         if (Array.isArray(cloudMeta.warriorTimeline)) {
           setWarriorTimeline(cloudMeta.warriorTimeline);
           try { localStorage.setItem(STORAGE_KEY_TIMELINE, JSON.stringify(cloudMeta.warriorTimeline)); } catch (e) {}
@@ -1452,6 +1495,12 @@ export function WorkspaceProvider({ children }) {
           if (Array.isArray(cloudMeta.payments)) {
             const cleanPayments = cloudMeta.payments.filter(p => p && !['inv_101', 'inv_102', 'inv_103'].includes(p.id) && !['ws_crewlix', 'ws_crewlixuk'].includes(p.workspaceId));
             setPayments(cleanPayments);
+          }
+          if (Array.isArray(cloudMeta.mailMergeSheets)) {
+            setMailMergeSheets(cloudMeta.mailMergeSheets);
+          }
+          if (typeof cloudMeta.mailMergeScriptUrl === 'string' && cloudMeta.mailMergeScriptUrl) {
+            setMailMergeScriptUrl(cloudMeta.mailMergeScriptUrl);
           }
         }
 
@@ -1877,6 +1926,12 @@ export function WorkspaceProvider({ children }) {
           try { localStorage.setItem(STORAGE_KEY_FORM_SUBMISSIONS, JSON.stringify(updated)); } catch (e) {}
           return updated;
         });
+      }
+
+      // 11. 27-Sheet Mail Merge Config Updated
+      if (event.type === 'MAIL_MERGE_CONFIG_UPDATED') {
+        if (Array.isArray(event.mailMergeSheets)) setMailMergeSheets(event.mailMergeSheets);
+        if (typeof event.mailMergeScriptUrl === 'string') setMailMergeScriptUrl(event.mailMergeScriptUrl);
       }
     }
 
@@ -2516,6 +2571,79 @@ export function WorkspaceProvider({ children }) {
     }).catch(() => {});
 
     return true;
+  }
+
+  // 2b. Atomic Multi-Account Batch Sent Status (for 27-Sheet Mail Merge Auto-Push)
+  function applyMultiAccountBatchSentStatus(assignments, sequenceKey, customDateStr = null, campaignName = null) {
+    if (!currentWorkspace || !Array.isArray(assignments) || assignments.length === 0) return 0;
+
+    const leadToAccount = new Map();
+    assignments.forEach(a => {
+      if (!a || !a.accountEmail || !Array.isArray(a.leadIds)) return;
+      a.leadIds.forEach(id => leadToAccount.set(id, a.accountEmail.trim()));
+    });
+    if (leadToAccount.size === 0) return 0;
+
+    const dateStr = customDateStr || getTodayFormatted();
+    const formattedStatus = `Email Sent - ${dateStr}`;
+    const assignedCampaign = (campaignName || currentWorkspace.campaignName || 'General Outbound').trim();
+    const nowIso = new Date().toISOString();
+
+    const updatedLeads = currentWorkspace.leads.map(lead => {
+      const targetAccount = leadToAccount.get(lead.id);
+      if (!targetAccount) return lead;
+      return {
+        ...lead,
+        [sequenceKey]: formattedStatus,
+        campaignName: assignedCampaign || lead.campaignName || currentWorkspace.campaignName || 'General Outbound',
+        accountName: targetAccount,
+        status: lead.status === 'interested' ? 'interested' : `sent_${sequenceKey.replace('email', '')}`,
+        updatedAt: nowIso
+      };
+    });
+
+    const seqLabel = sequenceKey === 'email1' ? 'Initial Outreach' : sequenceKey === 'email2' ? 'Follow Up 1' : 'Follow Up 2';
+    const newActivity = {
+      id: 'act_' + Date.now(),
+      timestamp: nowIso,
+      type: 'batch_sent',
+      sequence: sequenceKey,
+      campaignName: assignedCampaign,
+      count: leadToAccount.size,
+      account: `${assignments.length} Mail Merge Sheets`,
+      description: `Auto-Pushed ${leadToAccount.size} leads to ${assignments.length} Mail Merge sheets (${seqLabel} · ${formattedStatus})`
+    };
+
+    const nextWorkspaces = workspaces.map(w => {
+      if (w.id === currentWorkspaceId) {
+        return {
+          ...w,
+          leads: updatedLeads,
+          activityLog: [newActivity, ...(w.activityLog || [])],
+          updatedAt: nowIso
+        };
+      }
+      return w;
+    });
+
+    setWorkspaces(nextWorkspaces);
+    saveWorkspacesToLocal(nextWorkspaces);
+    saveWorkspacesToCloud(nextWorkspaces, currentWorkspaceId, { skipSavedBroadcast: true }).catch(err => {
+      console.warn('Direct cloud save notice in applyMultiAccountBatchSentStatus:', err);
+    });
+
+    const dispatchedLeads = updatedLeads.filter(l => leadToAccount.has(l.id));
+
+    syncLeadsBatchToGoogleSheet(currentWorkspaceId, currentWorkspace.name, dispatchedLeads, newActivity).catch(() => {});
+
+    logWarriorAction('batch_sent', `Auto-Pushed ${leadToAccount.size} leads across ${assignments.length} Mail Merge sheets: ${assignedCampaign} (${seqLabel})`);
+    broadcastRealtimeEvent('WORKSPACE_LEADS_UPDATED', {
+      workspaceId: currentWorkspaceId,
+      leads: dispatchedLeads,
+      updatedAt: nowIso
+    }).catch(() => {});
+
+    return leadToAccount.size;
   }
 
   // 3. Move Lead Pipeline Stage (Kanban / Inline / Modal)
@@ -4313,6 +4441,10 @@ export function WorkspaceProvider({ children }) {
     setAdminViewingAsClient,
     copyBatchForMailMerge,
     applyBatchSentStatus,
+    applyMultiAccountBatchSentStatus,
+    mailMergeSheets,
+    mailMergeScriptUrl,
+    updateMailMergeConfig,
     updateLeadStage,
     updateLeadDealValue,
     updateLead,

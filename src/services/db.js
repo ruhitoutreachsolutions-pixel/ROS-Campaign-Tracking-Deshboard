@@ -1299,6 +1299,8 @@ export async function fetchSystemMetaFromSupabase(forceRefresh = false) {
     const importantNotes = Array.isArray(seq.importantNotes) ? seq.importantNotes : [];
     const todos = Array.isArray(seq.todos) ? seq.todos : [];
     const formSubmissions = Array.isArray(seq.formSubmissions) ? seq.formSubmissions : [];
+    const mailMergeSheets = Array.isArray(seq.mailMergeSheets) ? seq.mailMergeSheets : [];
+    const mailMergeScriptUrl = typeof seq.mailMergeScriptUrl === 'string' ? seq.mailMergeScriptUrl : '';
     const warriorTimeline = Array.isArray(data.activity_log) ? data.activity_log : [];
 
     cachedSystemMeta = {
@@ -1310,6 +1312,8 @@ export async function fetchSystemMetaFromSupabase(forceRefresh = false) {
       importantNotes,
       todos,
       formSubmissions,
+      mailMergeSheets,
+      mailMergeScriptUrl,
       warriorTimeline,
       updatedAt: data.updated_at
     };
@@ -1353,6 +1357,8 @@ export async function saveSystemMetaToSupabase(meta) {
     const mergedNotes = meta.importantNotes !== undefined ? meta.importantNotes : (Array.isArray(existingSeq.importantNotes) ? existingSeq.importantNotes : []);
     const mergedTodos = meta.todos !== undefined ? meta.todos : (Array.isArray(existingSeq.todos) ? existingSeq.todos : []);
     const mergedForms = meta.formSubmissions !== undefined ? meta.formSubmissions : (Array.isArray(existingSeq.formSubmissions) ? existingSeq.formSubmissions : []);
+    const mergedMailMergeSheets = meta.mailMergeSheets !== undefined ? meta.mailMergeSheets : (Array.isArray(existingSeq.mailMergeSheets) ? existingSeq.mailMergeSheets : []);
+    const mergedMailMergeScriptUrl = meta.mailMergeScriptUrl !== undefined ? meta.mailMergeScriptUrl : (typeof existingSeq.mailMergeScriptUrl === 'string' ? existingSeq.mailMergeScriptUrl : '');
     const mergedTimeline = meta.warriorTimeline !== undefined ? meta.warriorTimeline : (Array.isArray(rawData?.activity_log) ? rawData.activity_log : []);
 
     const nowIso = new Date().toISOString();
@@ -1376,7 +1382,9 @@ export async function saveSystemMetaToSupabase(meta) {
         emailCopies: mergedCopies,
         importantNotes: mergedNotes,
         todos: mergedTodos,
-        formSubmissions: mergedForms
+        formSubmissions: mergedForms,
+        mailMergeSheets: mergedMailMergeSheets,
+        mailMergeScriptUrl: mergedMailMergeScriptUrl
       },
       activity_log: mergedTimeline.slice(0, 300),
       leads: [],
@@ -1401,6 +1409,8 @@ export async function saveSystemMetaToSupabase(meta) {
       importantNotes: mergedNotes,
       todos: mergedTodos,
       formSubmissions: mergedForms,
+      mailMergeSheets: mergedMailMergeSheets,
+      mailMergeScriptUrl: mergedMailMergeScriptUrl,
       warriorTimeline: mergedTimeline,
       updatedAt: nowIso
     };

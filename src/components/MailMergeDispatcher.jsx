@@ -911,6 +911,96 @@ export default function MailMergeDispatcher() {
             </div>
           </div>
 
+          {/* AUTOMATED 27-SHEET MAIL MERGE PUSH */}
+          <div className="p-5 rounded-2xl bg-[#0D1420] border border-[#00F59B]/50 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#00F59B] uppercase tracking-wider flex items-center gap-2">
+                <Rocket className="w-4 h-4" />
+                Auto-Push to Mail Merge Sheets
+              </span>
+              <button
+                type="button"
+                onClick={() => setSheetsModalOpen(true)}
+                className="text-[11px] text-gray-300 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 border border-white/10"
+              >
+                <Settings2 className="w-3 h-3 text-[#00C2FF]" />
+                <span>{(mailMergeSheets || []).filter(s => s.sheetId && s.enabled !== false).length} Active</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleAutoPushSheets(false)}
+                disabled={isAutoPushing || eligibleLeads.length === 0}
+                className="py-3 px-3 rounded-xl bg-gradient-to-r from-[#00C2FF] to-[#00F59B] hover:opacity-90 text-[#0A0A0A] font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isAutoPushing ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Pushing {pushProgress?.done || 0}/{pushProgress?.total || 0}...</span>
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="w-4 h-4" />
+                    <span>Push All Ready Sheets</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleAutoPushSheets(true)}
+                disabled={isAutoPushing || eligibleLeads.length === 0}
+                className="py-3 px-3 rounded-xl bg-[#111827] hover:bg-[#1E293B] border border-[#00C2FF]/50 text-[#00C2FF] font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Push Selected Only</span>
+              </button>
+            </div>
+
+            {autoPushError && (
+              <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-[11px] text-red-300 flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{autoPushError}</span>
+              </div>
+            )}
+
+            {autoPushSummary && (
+              <div className="p-2.5 rounded-lg bg-[#00F59B]/10 border border-[#00F59B]/30 text-[11px] text-gray-200 space-y-1">
+                <div className="font-bold text-[#00F59B]">
+                  Pushed {autoPushSummary.pushedLeads} leads to {autoPushSummary.pushedSheets} sheet(s) &amp; marked "Email Sent - {customDate}"
+                </div>
+                {autoPushSummary.workingSheets > 0 && (
+                  <div className="text-amber-300">
+                    Skipped {autoPushSummary.workingSheets} sheet(s) still "Working" (unsent leads in Recipients).
+                  </div>
+                )}
+              </div>
+            )}
+
+            {Object.keys(sheetStatuses).length > 0 && (
+              <div className="max-h-36 overflow-y-auto space-y-1 pt-1 border-t border-[#1E3A5F]/50">
+                {Object.values(sheetStatuses).map((st, idx) => (
+                  <div key={st.accountEmail || idx} className="flex items-center justify-between text-[10px] px-2 py-1 rounded bg-[#0A0A0A]/80">
+                    <span className="font-mono text-gray-300 truncate max-w-[165px]" title={st.accountEmail}>{st.accountEmail}</span>
+                    {st.status === 'pushed' ? (
+                      <span className="text-[#00F59B] font-bold">Pushed ({st.pushedCount})</span>
+                    ) : st.status === 'working' ? (
+                      <span className="text-amber-300 font-bold">Working ({st.pendingCount} unsent)</span>
+                    ) : st.status === 'no_leads' ? (
+                      <span className="text-gray-400">0 due</span>
+                    ) : st.status === 'ready' ? (
+                      <span className="text-[#00C2FF]">Ready</span>
+                    ) : (
+                      <span className="text-red-400" title={st.message}>Error</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* ACTION BUTTONS: 1-CLICK COPY & AUTO-APPLY */}
           <div className="p-5 rounded-2xl bg-[#0A0A0A] border border-[#00C2FF] space-y-3 shadow-2xl">
             
