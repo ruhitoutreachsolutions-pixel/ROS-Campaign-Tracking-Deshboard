@@ -30,11 +30,20 @@ import {
   X,
   ClipboardList,
   Link2,
-  ShieldAlert
-} from 'lucide-react';
-import BatchTagModal from './BatchTagModal';
-import UnsubscribeLinkModal from './UnsubscribeLinkModal';
-import BounceQuarantineModal from './BounceQuarantineModal';
+  ShieldAlert,
+  FileSpreadsheet,
+  Rocket,
+  Settings2
+} from 'lucide-react';
+import BatchTagModal from './BatchTagModal';
+import UnsubscribeLinkModal from './UnsubscribeLinkModal';
+import BounceQuarantineModal from './BounceQuarantineModal';
+import MailMergeSheetsModal from './MailMergeSheetsModal';
+import {
+  formatLeadsForMailMergeRows,
+  pushBatchesToMailMergeScript,
+  extractGoogleSheetId
+} from '../services/mailMergeService';
 
 // Helper to reliably get a lead's sender account
 function getLeadSenderAccount(lead, workspace) {
@@ -61,7 +70,10 @@ export default function MailMergeDispatcher() {
   const { 
     currentWorkspace, 
     copyBatchForMailMerge, 
-    applyBatchSentStatus,
+    applyBatchSentStatus,
+    applyMultiAccountBatchSentStatus,
+    mailMergeSheets,
+    mailMergeScriptUrl,
     reassignLeadSenderAccounts
   } = useWorkspace();
 
@@ -85,7 +97,13 @@ export default function MailMergeDispatcher() {
   const [reassignSuccessMsg, setReassignSuccessMsg] = useState(null);
   const [batchTagModalOpen, setBatchTagModalOpen] = useState(false);
   const [unsubModalOpen, setUnsubModalOpen] = useState(false);
-  const [bounceModalOpen, setBounceModalOpen] = useState(false);
+  const [bounceModalOpen, setBounceModalOpen] = useState(false);
+  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const [isAutoPushing, setIsAutoPushing] = useState(false);
+  const [pushProgress, setPushProgress] = useState(null);
+  const [sheetStatuses, setSheetStatuses] = useState({});
+  const [autoPushError, setAutoPushError] = useState(null);
+  const [autoPushSummary, setAutoPushSummary] = useState(null);
 
   // Searchable Sender Account Dropdown State
   const [accountSearchQuery, setAccountSearchQuery] = useState('');
@@ -304,8 +322,130 @@ export default function MailMergeDispatcher() {
       setAppliedCount(selectedIds.length);
       setApplySuccess(true);
       setManualSelection([]);
-      setTimeout(() => setApplySuccess(false), 4000);
-    }
+      setTimeout(() => setApplySuccess(false), 4000);
+    }
+  };
+
+  // Handle 1-Click Automated Push to 27 Mail Merge Google Sheets
+  const handleAutoPushSheets = async (singleSheetOnly = false) => {
+    setAutoPushError(null);
+    setAutoPushSummary(null);
+
+    const activeSheets = (mailMergeSheets || []).filter(
+      s => s && s.accountEmail && extractGoogleSheetId(s.sheetUrl || s.sheetId) && s.enabled !== false
+    );
+
+    if (!mailMergeScriptUrl || !mailMergeScriptUrl.trim() || activeSheets.length === 0) {
+      setSheetsModalOpen(true);
+      setAutoPushError('Please configure your Apps Script URL and at least 1 Mail Merge Sheet first.');
+      return;
+    }
+
+    const targetAccountStr = (selectedSenderAccount !== 'all' ? selectedSenderAccount : selectedAccount).trim();
+    const targetSheets = singleSheetOnly
+      ? activeSheets.filter(s => s.accountEmail.toLowerCase() === targetAccountStr.toLowerCase())
+      : activeSheets;
+
+    if (targetSheets.length === 0) {
+      setSheetsModalOpen(true);
+      setAutoPushError('No active Mail Merge sheet configured for ' + targetAccountStr + '.');
+      return;
+    }
+
+    if (eligibleLeads.length === 0) {
+      setAutoPushError('0 eligible leads in the current sequence/campaign filter.');
+      return;
+    }
+
+    const batchesToPush = [];
+    const nextStatuses = { ...sheetStatuses };
+    let cursor = 0;
+
+    for (const sheet of targetSheets) {
+      const vol = singleSheetOnly ? (Number(batchCount) || sheet.batchSize || 25) : (Number(sheet.batchSize) || Number(batchCount) || 25);
+      let assignedLeads = [];
+
+      if (activeSequence === 'email2' || activeSequence === 'email3') {
+        const emailLower = sheet.accountEmail.trim().toLowerCase();
+        assignedLeads = eligibleLeads
+          .filter(l => getLeadSenderAccount(l, currentWorkspace).toLowerCase() === emailLower)
+          .slice(0, vol);
+      } else {
+        assignedLeads = eligibleLeads.slice(cursor, cursor + vol);
+        cursor += assignedLeads.length;
+      }
+
+      if (assignedLeads.length === 0) {
+        nextStatuses[sheet.accountEmail.toLowerCase()] = {
+          accountEmail: sheet.accountEmail,
+          status: 'no_leads',
+          message: activeSequence === 'email1' ? 'No remaining leads in pool' : '0 due follow-ups for this mailbox'
+        };
+        continue;
+      }
+
+      batchesToPush.push({
+        accountEmail: sheet.accountEmail,
+        sheetId: extractGoogleSheetId(sheet.sheetUrl || sheet.sheetId),
+        tabName: sheet.tabName || 'Recipients',
+        rows: formatLeadsForMailMergeRows(assignedLeads),
+        leadIds: assignedLeads.map(l => l.id)
+      });
+    }
+
+    setSheetStatuses(nextStatuses);
+
+    if (batchesToPush.length === 0) {
+      setAutoPushError('No eligible leads matched the selected Mail Merge sheets.');
+      return;
+    }
+
+    setIsAutoPushing(true);
+    setPushProgress({ done: 0, total: batchesToPush.length });
+
+    try {
+      const batchByEmail = new Map(batchesToPush.map(b => [b.accountEmail.toLowerCase(), b]));
+      const pushedAssignments = [];
+      let workingCount = 0;
+      let errorCount = 0;
+
+      await pushBatchesToMailMergeScript(mailMergeScriptUrl.trim(), batchesToPush, (chunkResults, done, total) => {
+        setPushProgress({ done, total });
+        const statusPatch = {};
+        chunkResults.forEach(res => {
+          const key = String(res.accountEmail || '').toLowerCase();
+          statusPatch[key] = res;
+          if (res.status === 'pushed') {
+            const orig = batchByEmail.get(key);
+            if (orig) {
+              pushedAssignments.push({ accountEmail: orig.accountEmail, leadIds: orig.leadIds });
+            }
+          } else if (res.status === 'working') {
+            workingCount++;
+          } else if (res.status === 'error') {
+            errorCount++;
+          }
+        });
+        setSheetStatuses(prev => ({ ...prev, ...statusPatch }));
+      });
+
+      let totalMarked = 0;
+      if (pushedAssignments.length > 0) {
+        const campaignToApply = customCampaignInput.trim() || (selectedCampaign !== 'all' ? selectedCampaign : currentWorkspace?.campaignName) || 'General Outbound';
+        totalMarked = applyMultiAccountBatchSentStatus(pushedAssignments, activeSequence, customDate, campaignToApply);
+      }
+
+      setAutoPushSummary({
+        pushedSheets: pushedAssignments.length,
+        pushedLeads: totalMarked,
+        workingSheets: workingCount,
+        errorSheets: errorCount
+      });
+    } catch (err) {
+      setAutoPushError(err.message || 'Auto-push failed.');
+    } finally {
+      setIsAutoPushing(false);
+    }
   };
 
   const sequenceLabels = {
