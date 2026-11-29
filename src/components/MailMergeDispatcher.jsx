@@ -1329,6 +1329,14 @@ export default function MailMergeDispatcher() {
       <BounceQuarantineModal
         isOpen={bounceModalOpen}
         onClose={() => setBounceModalOpen(false)}
+      />
+
+      {/* 27 MAIL MERGE SHEETS CONFIG MODAL */}
+      <MailMergeSheetsModal
+        isOpen={sheetsModalOpen}
+        onClose={() => setSheetsModalOpen(false)}
+        sheetStatuses={sheetStatuses}
+        onUpdateStatuses={setSheetStatuses}
       />
 
     </div>
