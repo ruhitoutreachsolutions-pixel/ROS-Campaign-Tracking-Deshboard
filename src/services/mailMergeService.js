@@ -159,15 +159,15 @@ export function extractGoogleSheetId(input) {
 }
 
 /**
- * Format leads into 4 plain-text columns matching Mail Merge Recipients tab:
- * [Email Address, FirstName, LastName, Company]
+ * Format leads into 4 plain-text columns matching generateMailMergeTSV:
+ * [Email Address, First Name, City, Company Name]
  */
 export function formatLeadsForMailMergeRows(leads) {
   if (!Array.isArray(leads)) return [];
   return leads.map(l => [
     String(l?.email || '').trim(),
     String(l?.firstName || '').trim(),
-    String(l?.lastName || '').trim(),
+    String(l?.city || '').trim(),
     String(l?.companyName || '').trim()
   ]);
 }
