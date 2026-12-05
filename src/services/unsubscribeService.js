@@ -108,25 +108,22 @@ export async function processUnsubscribeRequest({ email, workspaceId, reason }) 
       } : null
     }).catch(() => {});
 
-    // 3. Fast targeted workspace row update (only the single target workspace, NEVER all partitions!)
+    // 3. Fast targeted workspace row update (no leads column — saves 1.2 MB egress per unsubscribe!)
     let updatedLeadRecord = null;
     try {
       const { data: wsRow } = await supabase
         .from('workspaces')
-        .select('id, name, leads, activity_log')
+        .select('id, name, activity_log')
         .eq('id', targetWsId)
         .maybeSingle();
 
       if (wsRow) {
         if (wsRow.name) targetWsName = wsRow.name;
-        let wsLeads = Array.isArray(wsRow.leads) ? [...wsRow.leads] : [];
-        const existingIdx = wsLeads.findIndex(l => l && l.email && l.email.trim().toLowerCase() === cleanEmail);
-        
-        const existingOrBase = existingIdx !== -1 ? wsLeads[existingIdx] : (baselineLead || {
+        const existingOrBase = baselineLead || {
           id: 'lead_unsub_' + Date.now(),
           email: cleanEmail,
           createdAt: nowIso
-        });
+        };
 
         const updatedLead = {
           ...existingOrBase,
@@ -144,12 +141,6 @@ export async function processUnsubscribeRequest({ email, workspaceId, reason }) 
 
         updatedLeadRecord = updatedLead;
 
-        if (existingIdx !== -1) {
-          wsLeads[existingIdx] = updatedLead;
-        } else {
-          wsLeads.unshift(updatedLead);
-        }
-
         const newActivity = {
           id: 'act_unsub_' + Date.now(),
           timestamp: nowIso,
@@ -158,7 +149,7 @@ export async function processUnsubscribeRequest({ email, workspaceId, reason }) 
           description: `Lead ${cleanEmail} unsubscribed via public link (unsub.crewlixhr.co.uk)`
         };
 
-        const updatedActivity = [newActivity, ...(wsRow.activity_log || [])].slice(0, 500);
+        const updatedActivity = [newActivity, ...(wsRow.activity_log || [])].slice(0, 80);
 
         // Lead rows are NOT written here. This page only sees partition 0 of a chunked workspace, so
         // rewriting `leads` added duplicate copies of leads stored in other partitions and left

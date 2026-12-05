@@ -1130,7 +1130,7 @@ export function WorkspaceProvider({ children }) {
 
         if (hasAnyUpdate) {
           saveWorkspacesToLocal(next);
-          saveWorkspacesToCloud(next).catch(err => {
+          saveWorkspacesToCloud(next, 'ws_crewlixukltd').catch(err => {
             console.warn('reconcileWithCloudDncRegistry cloud sync notice:', err);
           });
           return next;
@@ -1142,13 +1142,15 @@ export function WorkspaceProvider({ children }) {
     }
   };
 
-  // Run automatic DNC reconciliation on mount
+  // Run automatic DNC reconciliation only when authenticated
   useEffect(() => {
+    if (!currentUser) return;
     reconcileWithCloudDncRegistry();
-  }, []);
+  }, [currentUser]);
 
-  // 3. Smart Conflict-Resistant Cloud Sync on Mount
+  // 3. Smart Conflict-Resistant Cloud Sync on Auth (never download 40MB leads on unauthenticated screens)
   useEffect(() => {
+    if (!currentUser) return;
     let isMounted = true;
     async function syncFromCloud() {
       try {
@@ -1309,7 +1311,7 @@ export function WorkspaceProvider({ children }) {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [currentUser]);
 
   // 3b. Real-time Cloud Meta Sync on Mount (Warriors, Tasks, Payments across all devices)
   useEffect(() => {
@@ -1438,6 +1440,7 @@ export function WorkspaceProvider({ children }) {
   // 4b. CONTINUOUS CLOUD RECONCILE ENGINE (PULL & SAFE MERGE, NEVER BLIND PUSH)
   // Throttled to 90s and checks 160-byte timestamp headers first to keep monthly Supabase egress <100MB
   useEffect(() => {
+    if (!currentUser) return;
     const autoReconcileInterval = setInterval(async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
@@ -1559,7 +1562,7 @@ export function WorkspaceProvider({ children }) {
     }, 90000); // 90 seconds to preserve Supabase quota (<100MB/mo egress)
 
     return () => clearInterval(autoReconcileInterval);
-  }, []);
+  }, [currentUser]);
 
   // Audio Chime notification helper for instant audible feedback
   function playNotificationChime() {
