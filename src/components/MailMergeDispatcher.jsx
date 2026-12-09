@@ -42,7 +42,8 @@ import MailMergeSheetsModal from './MailMergeSheetsModal';
 import {
   formatLeadsForMailMergeRows,
   pushBatchesToMailMergeScript,
-  extractGoogleSheetId
+  extractGoogleSheetId,
+  isSheetAssignedToUser
 } from '../services/mailMergeService';
 
 // Helper to reliably get a lead's sender account
@@ -68,7 +69,8 @@ function getLeadPrevDate(lead, sequence) {
 
 export default function MailMergeDispatcher() {
   const { 
-    currentWorkspace, 
+    currentWorkspace,
+    currentUser,
     copyBatchForMailMerge, 
     applyBatchSentStatus,
     applyMultiAccountBatchSentStatus,
@@ -103,7 +105,28 @@ export default function MailMergeDispatcher() {
   const [pushProgress, setPushProgress] = useState(null);
   const [sheetStatuses, setSheetStatuses] = useState({});
   const [autoPushError, setAutoPushError] = useState(null);
-  const [autoPushSummary, setAutoPushSummary] = useState(null);
+  const [autoPushSummary, setAutoPushSummary] = useState(null);
+  const [adminSheetScope, setAdminSheetScope] = useState('assigned');
+
+  const allConfiguredActiveSheets = useMemo(() => {
+    return (mailMergeSheets || []).filter(
+      s => s && s.accountEmail && extractGoogleSheetId(s.sheetUrl || s.sheetId) && s.enabled !== false
+    );
+  }, [mailMergeSheets]);
+
+  const assignedToMeSheets = useMemo(() => {
+    return allConfiguredActiveSheets.filter(s => isSheetAssignedToUser(s, currentUser));
+  }, [allConfiguredActiveSheets, currentUser]);
+
+  const hasAdminAssignedSheets = useMemo(() => {
+    return currentUser?.role === 'admin' && allConfiguredActiveSheets.some(s => String(s.assignedTo || '').trim().toLowerCase() === 'admin');
+  }, [allConfiguredActiveSheets, currentUser]);
+
+  const effectiveActiveSheets = useMemo(() => {
+    if (currentUser?.role !== 'admin') return assignedToMeSheets;
+    if (adminSheetScope === 'all' || !hasAdminAssignedSheets) return allConfiguredActiveSheets;
+    return assignedToMeSheets;
+  }, [currentUser, adminSheetScope, hasAdminAssignedSheets, allConfiguredActiveSheets, assignedToMeSheets]);
 
   // Searchable Sender Account Dropdown State
   const [accountSearchQuery, setAccountSearchQuery] = useState('');
@@ -331,9 +354,7 @@ export default function MailMergeDispatcher() {
     setAutoPushError(null);
     setAutoPushSummary(null);
 
-    const activeSheets = (mailMergeSheets || []).filter(
-      s => s && s.accountEmail && extractGoogleSheetId(s.sheetUrl || s.sheetId) && s.enabled !== false
-    );
+    const activeSheets = effectiveActiveSheets;
 
     if (!mailMergeScriptUrl || !mailMergeScriptUrl.trim() || activeSheets.length === 0) {
       setSheetsModalOpen(true);
@@ -1058,14 +1079,26 @@ export default function MailMergeDispatcher() {
                 <Rocket className="w-4 h-4" />
                 Auto-Push to Mail Merge Sheets
               </span>
-              <button
-                type="button"
-                onClick={() => setSheetsModalOpen(true)}
-                className="text-[11px] text-gray-300 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 border border-white/10"
-              >
-                <Settings2 className="w-3 h-3 text-[#00C2FF]" />
-                <span>{(mailMergeSheets || []).filter(s => s.sheetId && s.enabled !== false).length} Active</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {hasAdminAssignedSheets && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminSheetScope(prev => prev === 'assigned' ? 'all' : 'assigned')}
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#00C2FF]/15 border border-[#00C2FF]/40 text-[#00C2FF] hover:bg-[#00C2FF]/25"
+                    title="Switch between your assigned accounts and all 27 accounts"
+                  >
+                    {adminSheetScope === 'assigned' ? `My Assigned (${assignedToMeSheets.length})` : `All (${allConfiguredActiveSheets.length})`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSheetsModalOpen(true)}
+                  className="text-[11px] text-gray-300 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 border border-white/10"
+                >
+                  <Settings2 className="w-3 h-3 text-[#00C2FF]" />
+                  <span>{effectiveActiveSheets.length} Active</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

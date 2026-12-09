@@ -148,6 +148,38 @@ function jsonResponse(obj) {
 `;
 
 /**
+ * Extract domain from a sender email address (e.g. "hello@crewlixglobal.com" -> "crewlixglobal.com").
+ */
+export function getEmailDomain(email) {
+  if (!email || typeof email !== 'string') return 'other';
+  const atIdx = email.indexOf('@');
+  if (atIdx === -1) return 'other';
+  const domain = email.slice(atIdx + 1).trim().toLowerCase();
+  return domain || 'other';
+}
+
+/**
+ * Determine whether a Mail Merge sheet is assigned to the given user (Admin or Warrior).
+ * Unassigned sheets (assignedTo === '' or 'all') are visible/active for everyone.
+ */
+export function isSheetAssignedToUser(sheet, user) {
+  if (!sheet) return false;
+  const assignee = String(sheet.assignedTo || '').trim();
+  if (!assignee || assignee.toLowerCase() === 'all') return true;
+  if (!user) return false;
+  if (user.role === 'admin') {
+    return assignee.toLowerCase() === 'admin';
+  }
+  const assigneeLower = assignee.toLowerCase();
+  return (
+    (user.id && String(user.id).toLowerCase() === assigneeLower) ||
+    (user.username && String(user.username).toLowerCase() === assigneeLower) ||
+    (user.name && String(user.name).toLowerCase() === assigneeLower) ||
+    (user.email && String(user.email).toLowerCase() === assigneeLower)
+  );
+}
+
+/**
  * Extract Google Sheet ID from a full URL or raw ID string.
  */
 export function extractGoogleSheetId(input) {
