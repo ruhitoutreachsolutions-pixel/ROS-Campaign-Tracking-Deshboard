@@ -235,7 +235,7 @@ export default function MailMergeSheetsModal({ isOpen, onClose, sheetStatuses = 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="bg-[#0B0F17] border border-[#1E3A5F] rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div className="bg-[#0B0F17] border border-[#1E3A5F] rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#1E3A5F]/60 bg-[#0F1623]">
           <div className="flex items-center gap-3">
@@ -446,17 +446,18 @@ export default function MailMergeSheetsModal({ isOpen, onClose, sheetStatuses = 
                         </div>
                       </div>
 
-                      <table className="w-full text-left border-collapse">
+                      <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse min-w-[880px]">
                         <thead>
                           <tr className="bg-[#111827] text-[10px] uppercase tracking-wider text-gray-400 border-b border-[#1E3A5F]/60">
-                            <th className="px-3 py-2 w-10 text-center">On</th>
-                            <th className="px-3 py-2">Sender Email</th>
-                            <th className="px-3 py-2">Google Sheet URL / ID</th>
-                            <th className="px-3 py-2 w-24">Tab</th>
-                            <th className="px-3 py-2 w-16 text-center">Vol</th>
-                            <th className="px-3 py-2 w-40">Assigned To</th>
-                            <th className="px-3 py-2 w-32">Sheet Status</th>
-                            <th className="px-3 py-2 w-10"></th>
+                            <th className="px-2.5 py-2 w-10 text-center">On</th>
+                            <th className="px-2.5 py-2 min-w-[200px]">Sender Email</th>
+                            <th className="px-2.5 py-2 min-w-[200px]">Google Sheet URL / ID</th>
+                            <th className="px-2.5 py-2 w-28">Tab</th>
+                            <th className="px-2.5 py-2 w-24 text-center">Vol</th>
+                            <th className="px-2.5 py-2 w-44">Assigned To</th>
+                            <th className="px-2.5 py-2 w-36">Sheet Status</th>
+                            <th className="px-2.5 py-2 w-10"></th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#1E3A5F]/30 text-xs">
@@ -464,7 +465,7 @@ export default function MailMergeSheetsModal({ isOpen, onClose, sheetStatuses = 
                             const st = row.accountEmail ? sheetStatuses[row.accountEmail.toLowerCase()] : null;
                             return (
                               <tr key={row.id || idx} className="hover:bg-white/[0.02]">
-                                <td className="px-3 py-2 text-center">
+                                <td className="px-2.5 py-2 text-center">
                                   <input
                                     type="checkbox"
                                     checked={row.enabled !== false}
@@ -472,43 +473,45 @@ export default function MailMergeSheetsModal({ isOpen, onClose, sheetStatuses = 
                                     className="accent-[#00F59B] w-3.5 h-3.5 cursor-pointer"
                                   />
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-2.5 py-2">
                                   <input
                                     type="email"
                                     value={row.accountEmail}
                                     onChange={(e) => handleUpdateRow(idx, 'accountEmail', e.target.value)}
                                     placeholder="hello@domain.com"
-                                    className="w-full px-2 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-white font-mono text-[11px] outline-none"
+                                    className="w-full px-2.5 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-white font-mono text-[11px] outline-none"
                                   />
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-2.5 py-2">
                                   <input
                                     type="text"
                                     value={row.sheetUrl || row.sheetId || ''}
                                     onChange={(e) => handleUpdateRow(idx, 'sheetUrl', e.target.value)}
                                     placeholder="Paste Google Sheet URL or ID"
-                                    className="w-full px-2 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-gray-200 font-mono text-[11px] outline-none"
+                                    className="w-full px-2.5 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-gray-200 font-mono text-[11px] outline-none"
                                   />
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-2.5 py-2">
                                   <input
                                     type="text"
                                     value={row.tabName || 'Recipients'}
                                     onChange={(e) => handleUpdateRow(idx, 'tabName', e.target.value)}
-                                    className="w-full px-2 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-gray-200 text-[11px] outline-none"
+                                    className="w-full px-2.5 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-gray-200 text-[11px] outline-none"
                                   />
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-2.5 py-2">
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={1}
                                     max={500}
+                                    aria-label={`Batch volume for ${row.accountEmail || 'sheet'}`}
                                     value={row.batchSize || 25}
                                     onChange={(e) => handleUpdateRow(idx, 'batchSize', e.target.value)}
-                                    className="w-full px-2 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-white text-center text-[11px] outline-none"
+                                    className="w-full min-w-[68px] px-2 py-1.5 bg-[#0A0E17] border border-[#1E3A5F]/60 focus:border-[#00C2FF] rounded text-white text-center font-mono font-semibold tabular-nums text-xs outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                   />
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-2.5 py-2">
                                   <select
                                     value={row.assignedTo || ''}
                                     onChange={(e) => handleUpdateRow(idx, 'assignedTo', e.target.value)}
@@ -521,27 +524,27 @@ export default function MailMergeSheetsModal({ isOpen, onClose, sheetStatuses = 
                                     ))}
                                   </select>
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-2.5 py-2">
                                   {!st ? (
                                     <span className="text-[11px] text-gray-500">Not checked</span>
                                   ) : st.status === 'working' ? (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-semibold whitespace-nowrap">
                                       <Clock className="w-3 h-3" />
                                       Working ({st.pendingCount})
                                     </span>
                                   ) : st.status === 'ready' || st.status === 'pushed' ? (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold whitespace-nowrap">
                                       <CheckCircle2 className="w-3 h-3" />
                                       {st.status === 'pushed' ? `Pushed (${st.pushedCount})` : 'Ready'}
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/40 text-red-300 text-[10px] font-semibold" title={st.message}>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/40 text-red-300 text-[10px] font-semibold whitespace-nowrap" title={st.message}>
                                       <AlertTriangle className="w-3 h-3" />
                                       Error
                                     </span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center">
+                                <td className="px-2.5 py-2 text-center">
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveRow(idx)}
@@ -555,6 +558,7 @@ export default function MailMergeSheetsModal({ isOpen, onClose, sheetStatuses = 
                           })}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   );
                 })}
